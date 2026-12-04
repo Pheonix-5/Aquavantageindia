@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 
 /* =========================================================
-   CUSTOM SVG GRAPHICS & OPTICAL REFRACTION FILTER
+   CUSTOM SVG GRAPHICS & OPTICAL REFRACTION LENS
    ========================================================= */
 const DropletLogoIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -112,26 +112,61 @@ const DropRipplePool = ({ drops = [{ left: '16%', delay: '0s' }, { left: '82%', 
   </div>
 );
 
-/* Clean Color-Only Reactive Text (Zero box, zero size/line-wrap shifts) */
-const WetReactiveText = ({ children, spiritPos, className = '', as: Tag = 'span' }) => {
-  const elRef = useRef(null);
-  const [isWet, setIsWet] = useState(false);
+/* Individual Word Optical Convex Refraction: Magnifies & bends outward like a water drop on paper */
+const RefractedWord = ({ word, spiritPos }) => {
+  const wordRef = useRef(null);
+  const [lensStyle, setLensStyle] = useState(null);
 
   useEffect(() => {
-    if (!elRef.current) return;
-    const rect = elRef.current.getBoundingClientRect();
-    const inside =
-      spiritPos.x >= rect.left - 35 &&
-      spiritPos.x <= rect.right + 35 &&
-      spiritPos.y >= rect.top - 30 &&
-      spiritPos.y <= rect.bottom + 30;
+    if (!wordRef.current) return;
+    const rect = wordRef.current.getBoundingClientRect();
+    const wordCenterX = rect.left + rect.width / 2;
+    const wordCenterY = rect.top + rect.height / 2;
 
-    setIsWet(inside);
+    const dx = wordCenterX - spiritPos.x;
+    const dy = wordCenterY - spiritPos.y;
+    const dist = Math.hypot(dx, dy);
+    const radius = 58;
+
+    if (dist < radius) {
+      const intensity = 1 - dist / radius;
+      const scale = 1 + intensity * 0.2;
+      const bendX = (dx / radius) * intensity * 4;
+      const bendY = (dy / radius) * intensity * 4;
+
+      setLensStyle({
+        transform: `translate(${bendX.toFixed(1)}px, ${bendY.toFixed(1)}px) scale(${scale.toFixed(3)})`,
+        color: 'var(--brand-primary)',
+        textShadow: '0 2px 8px rgba(2, 132, 199, 0.25)',
+      });
+    } else if (lensStyle !== null) {
+      setLensStyle(null);
+    }
   }, [spiritPos]);
 
   return (
-    <Tag ref={elRef} className={`water-reactive-text ${isWet ? 'wet-active' : ''} ${className}`}>
-      {children}
+    <span ref={wordRef} className="refracted-word" style={lensStyle || undefined}>
+      {word}
+    </span>
+  );
+};
+
+/* Splits text into words so only letters inside the droplet radius refract */
+const WetReactiveText = ({ children, spiritPos, className = '', as: Tag = 'span' }) => {
+  if (typeof children !== 'string') {
+    return <Tag className={className}>{children}</Tag>;
+  }
+
+  const words = children.split(' ');
+
+  return (
+    <Tag className={className}>
+      {words.map((word, idx) => (
+        <React.Fragment key={idx}>
+          <RefractedWord word={word} spiritPos={spiritPos} />
+          {idx < words.length - 1 ? ' ' : ''}
+        </React.Fragment>
+      ))}
     </Tag>
   );
 };
@@ -149,19 +184,21 @@ export default function App() {
 
   // Smooth Cursor-Following Water Droplet + Optical Refraction Lens
   const spiritRef = useRef(null);
-  const targetMouse = useRef({ x: 240, y: 240 });
-  const currentPos = useRef({ x: 240, y: 240 });
-  const [spiritCoords, setSpiritCoords] = useState({ x: 240, y: 240 });
+  const initialX = typeof window !== 'undefined' ? window.innerWidth / 2 : 240;
+  const targetMouse = useRef({ x: initialX, y: 240 });
+  const currentPos = useRef({ x: initialX, y: 240 });
+  const [spiritCoords, setSpiritCoords] = useState({ x: initialX, y: 240 });
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
   useEffect(() => {
-    const handleMouseMove = (e) => {
+    const handlePointerMove = (e) => {
       targetMouse.current = { x: e.clientX, y: e.clientY };
     };
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('mousemove', handlePointerMove, { passive: true });
 
     let frameId;
     let tick = 0;
@@ -189,7 +226,8 @@ export default function App() {
 
     frameId = requestAnimationFrame(animateDroplet);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('mousemove', handlePointerMove);
       cancelAnimationFrame(frameId);
     };
   }, []);
@@ -312,19 +350,25 @@ export default function App() {
 
   return (
     <div className="app-root">
-      {/* Hidden SVG Optical Water Refraction Filter Definition */}
-      <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+      {/* Inline SVG Spherical Lens Displacement Filter (Inline style prevents Netlify CSS minifier stripping) */}
+      <svg width="0" height="0" style={{ position: 'absolute', pointerEvents: 'none' }} aria-hidden="true">
         <defs>
-          <filter id="waterDropRefract" x="-20%" y="-20%" width="140%" height="140%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" result="waterRipple" />
-            <feDisplacementMap in="SourceGraphic" in2="waterRipple" scale="11" xChannelSelector="R" yChannelSelector="G" />
+          <filter id="waterDropRefract" x="-25%" y="-25%" width="150%" height="150%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.025" numOctaves="1" seed="3" result="ripple" />
+            <feDisplacementMap in="SourceGraphic" in2="ripple" scale="14" xChannelSelector="R" yChannelSelector="G" />
           </filter>
         </defs>
       </svg>
 
-      {/* CURSOR-FOLLOWING WATER DROPLET WITH REAL OPTICAL REFRACTION LENS */}
+      {/* CURSOR-FOLLOWING WATER DROPLET WITH CONVEX REFRACTION LENS */}
       <div ref={spiritRef} className="cursor-water-spirit" aria-hidden="true">
-        <div className="water-refraction-lens" />
+        <div
+          className="water-refraction-lens"
+          style={{
+            backdropFilter: 'url(#waterDropRefract) brightness(1.06) contrast(1.1)',
+            WebkitBackdropFilter: 'brightness(1.06) contrast(1.1)',
+          }}
+        />
         <WaterSpiritDroplet />
       </div>
 
